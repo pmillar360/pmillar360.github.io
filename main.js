@@ -44,79 +44,6 @@ celestialItems.forEach((item) => {
   item.addEventListener('click', () => selectItem(item));
 });
 
-const sceneMotion = {
-  currentX: 0,
-  currentY: 0,
-  targetX: 0,
-  targetY: 0,
-  frame: 0,
-};
-
-function renderSceneMotion() {
-  solarSystem.style.setProperty('--near-x', `${sceneMotion.currentX.toFixed(2)}px`);
-  solarSystem.style.setProperty('--near-y', `${sceneMotion.currentY.toFixed(2)}px`);
-  solarSystem.style.setProperty('--far-x', `${(sceneMotion.currentX * 0.4).toFixed(2)}px`);
-  solarSystem.style.setProperty('--far-y', `${(sceneMotion.currentY * 0.4).toFixed(2)}px`);
-}
-
-function animateSceneMotion() {
-  sceneMotion.frame = 0;
-  sceneMotion.currentX += (sceneMotion.targetX - sceneMotion.currentX) * 0.14;
-  sceneMotion.currentY += (sceneMotion.targetY - sceneMotion.currentY) * 0.14;
-
-  const remainingX = Math.abs(sceneMotion.targetX - sceneMotion.currentX);
-  const remainingY = Math.abs(sceneMotion.targetY - sceneMotion.currentY);
-  if (remainingX < 0.01) sceneMotion.currentX = sceneMotion.targetX;
-  if (remainingY < 0.01) sceneMotion.currentY = sceneMotion.targetY;
-
-  renderSceneMotion();
-  if (remainingX >= 0.01 || remainingY >= 0.01) {
-    sceneMotion.frame = requestAnimationFrame(animateSceneMotion);
-  }
-}
-
-function scheduleSceneMotion() {
-  if (!sceneMotion.frame) sceneMotion.frame = requestAnimationFrame(animateSceneMotion);
-}
-
-function resetSceneView(immediate = false) {
-  sceneMotion.targetX = 0;
-  sceneMotion.targetY = 0;
-
-  if (immediate) {
-    cancelAnimationFrame(sceneMotion.frame);
-    sceneMotion.frame = 0;
-    sceneMotion.currentX = 0;
-    sceneMotion.currentY = 0;
-    renderSceneMotion();
-    return;
-  }
-
-  scheduleSceneMotion();
-}
-
-viewport.addEventListener('pointermove', (event) => {
-  if (reducedMotion.matches || event.pointerType === 'touch') return;
-
-  const bounds = viewport.getBoundingClientRect();
-  let horizontal = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-  let vertical = ((event.clientY - bounds.top) / bounds.height) * 2 - 1;
-  const magnitude = Math.hypot(horizontal, vertical);
-
-  // A circular clamp prevents diagonal corners from amplifying the movement.
-  if (magnitude > 1) {
-    horizontal /= magnitude;
-    vertical /= magnitude;
-  }
-
-  const maximumOffset = Math.min(8, Math.max(4, bounds.width * 0.012));
-  sceneMotion.targetX = horizontal * maximumOffset;
-  sceneMotion.targetY = vertical * maximumOffset;
-  scheduleSceneMotion();
-});
-
-viewport.addEventListener('pointerleave', () => resetSceneView());
-
 const starContext = starfield.getContext('2d', { alpha: true });
 let stars = [];
 let animationFrame = 0;
@@ -170,7 +97,7 @@ function updateMotionPreference() {
   cancelAnimationFrame(animationFrame);
   if (reducedMotion.matches) drawStars(0);
   else animationFrame = requestAnimationFrame(animateStars);
-  if (reducedMotion.matches) resetSceneView(true);
+
 }
 
 let resizeTimer;
@@ -183,3 +110,24 @@ reducedMotion.addEventListener('change', updateMotionPreference);
 document.getElementById('year').textContent = new Date().getFullYear();
 resizeStarfield();
 updateMotionPreference();
+
+// Native buttons and links remain usable when WebGL cannot initialize.
+const sceneLoading = document.getElementById('scene-loading');
+sceneLoading.hidden = false;
+solarSystem.inert = true;
+solarSystem.setAttribute('aria-busy', 'true');
+viewport.classList.add('is-loading');
+import('./solar-system.js').then(({ initSolarSystem }) => {
+  initSolarSystem({ solarSystem, viewport, celestialItems, reducedMotion });
+}).catch((error) => {
+  solarSystem.classList.remove('has-webgl');
+  document.getElementById('scene-host').replaceChildren();
+  document.getElementById('motion-status').textContent = 'Static view · select a planet';
+  document.getElementById('motion-toggle').hidden = true;
+  console.warn('Interactive scene unavailable; keeping accessible navigation.', error);
+}).finally(() => {
+  sceneLoading.hidden = true;
+  solarSystem.inert = false;
+  solarSystem.setAttribute('aria-busy', 'false');
+  viewport.classList.remove('is-loading');
+});
